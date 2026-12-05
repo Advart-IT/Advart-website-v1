@@ -1,28 +1,30 @@
-import { pageMetadata } from "@/lib/seo"
+"use client"
+
 import Link from "next/link"
-import { fetchJobBySlug } from "@/lib/jobs"
+import { useSearchParams } from "next/navigation"
+import { useEffect, useState } from "react"
+import { fetchJobById, type Job } from "@/lib/jobs"
 import ApplyForm from "@/components/apply-form"
 
-// Opt out of static rendering — this page fetches live data from the API
-export const dynamic = "force-dynamic"
+/** /careers/apply?id=5 — one opening and its application form, loaded in the browser. */
+export default function JobApply() {
+    const idParam = (useSearchParams().get("id") || "").trim()
+    const [job, setJob] = useState<Job | undefined>()
+    const [state, setState] = useState<"loading" | "ready" | "failed">("loading")
 
-type Props = {
-    params: Promise<{ slug: string }>
-}
-
-export async function generateMetadata({ params }: Props) {
-    const { slug } = await params
-    const job = await fetchJobBySlug(slug)
-    return pageMetadata(
-        `/careers/${encodeURIComponent(slug)}/apply`,
-        job ? `Apply - ${job.title}` : "Apply for a Role",
-        job?.jobDescription?.replace(/<[^>]*>/g, "").slice(0, 160) || "Submit your application."
-    )
-}
-
-export default async function ApplyJobPage({ params }: Props) {
-    const { slug } = await params
-    const job = await fetchJobBySlug(slug)
+    useEffect(() => {
+        const id = /^\d+$/.test(idParam) ? Number(idParam) : NaN
+        if (Number.isNaN(id)) { setJob(undefined); setState("ready"); return }
+        const controller = new AbortController()
+        setState("loading")
+        fetchJobById(id, controller.signal)
+            .then((found) => {
+                setJob(found); setState("ready")
+                if (found) document.title = `Apply - ${found.title} | Advart Technologies`
+            })
+            .catch(() => { if (!controller.signal.aborted) setState("failed") })
+        return () => controller.abort()
+    }, [idParam])
 
     return (
         <main className="min-h-screen bg-[#F6F7F9] text-black py-12 md:py-20">
@@ -96,6 +98,13 @@ export default async function ApplyJobPage({ params }: Props) {
                                 defaultLocation={job.location}
                                 lockRole
                             />
+                        </>
+                    ) : state === "loading" ? (
+                        <p className="text-gray-500" role="status">Loading this opening…</p>
+                    ) : state === "failed" ? (
+                        <>
+                            <h1 className="text-3xl md:text-4xl font-bold mb-2">Unable to load this opening</h1>
+                            <p>Please try again in a moment.</p>
                         </>
                     ) : (
                         <>

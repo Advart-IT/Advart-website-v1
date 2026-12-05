@@ -9,11 +9,10 @@
   "scripts": {
     "dev": "next dev -p 3000",
     "build": "next build",
-    "start": "next start -p 3001 -H 127.0.0.1",
+    "preview": "npx serve@14 out -l 3001",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
-    "test": "node tests/analytics.test.cjs",
-    "test:routes": "node scripts/verify-analytics-routes.mjs"
+    "test": "node tests/analytics.test.cjs"
   },
   "dependencies": {
     "clsx": "2.1.1",

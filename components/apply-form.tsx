@@ -1,6 +1,7 @@
 "use client"
 
 import { newAttemptId, trackEvent } from "@/lib/analytics"
+import { apiErrorMessage, WEBSITE_API_URL } from "@/lib/api"
 import type React from "react"
 import { useRef, useState } from "react"
 import ReCAPTCHA from "react-google-recaptcha"
@@ -216,18 +217,19 @@ export default function ApplyForm({
     }
 
     try {
-      const res = await fetch("/api/apply", {
+      // Straight to the careers API (the site is static); it checks the reCAPTCHA token itself.
+      const res = await fetch(`${WEBSITE_API_URL}/public/apply`, {
         method: "POST",
         body: formData,
       })
-      const json = await res.json()
-      if (res.ok && json.ok) {
+      const json = await res.json().catch(() => null)
+      if (res.ok) {
         trackEvent("job_application_success", { form_name: "job_application" }, { conversionId: attempt })
         if (form.resumeFile) trackEvent("resume_upload_success", { form_name: "job_application" }, { conversionId: attempt + ":resume" })
         setSubmitted(true)
         resetForm()
       } else {
-        throw new Error(json?.error || "Submission failed")
+        throw new Error(apiErrorMessage(json, "Submission failed"))
       }
     } catch (err) {
       trackEvent("job_application_error", { form_name: "job_application", error_code: "request_failed" })

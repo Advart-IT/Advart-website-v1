@@ -1,5 +1,6 @@
 "use client";
 import { newAttemptId, trackEvent } from "@/lib/analytics";
+import { TASKS_API_URL } from "@/lib/api";
 import { useRef, useState } from "react";
 
 export default function ContactPage() {
@@ -26,16 +27,29 @@ export default function ContactPage() {
     const timeout = setTimeout(() => controller.abort(), 10000);
 
     try {
-      const res = await fetch("/api/contact", {
+      // Straight to the enquiries API (the site is static); it accepts posts from this site's pages.
+      const res = await fetch(`${TASKS_API_URL}/api/v1/contact-enquiries`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
+        body: JSON.stringify({
+          name: String(data.firstName ?? ""),
+          business_name: String(data.business ?? ""),
+          email: String(data.email ?? ""),
+          phone: String(data.phone ?? ""),
+          purpose: String(data.reason ?? ""),
+          message: String(data.message ?? ""),
+        }),
         signal: controller.signal,
       });
 
       if (res.status === 503) {
         trackEvent("contact_form_error", { form_name: "contact", error_code: "service_unavailable" });
         alert("The contact service is temporarily unavailable. Please email digital@advartit.in or try again later.");
+        return;
+      }
+      if (res.status === 429) {
+        trackEvent("contact_form_error", { form_name: "contact", error_code: "rate_limited" });
+        alert("You've sent a few messages already. Please try again in an hour, or email digital@advartit.in.");
         return;
       }
       if (!res.ok) throw new Error("Request failed");

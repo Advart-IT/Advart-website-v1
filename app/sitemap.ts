@@ -1,6 +1,9 @@
 import type { MetadataRoute } from "next";
 import { SITE_URL as DOMAIN } from "@/lib/seo";
 
+// Written once at build time (static export).
+export const dynamic = "force-static";
+
 export default function sitemap(): MetadataRoute.Sitemap {
   return [
     {

@@ -9,32 +9,32 @@ const styles = [
   {
     name: "Catalogue",
     before: "/advart-gen/catalogue/before.jpg",
-    after: "/advart-gen/catalogue/after.png",
+    after: "/advart-gen/catalogue/after.webp",
   },
   {
     name: "Ghost Mannequin",
-    before: "/advart-gen/ghost-mannequin/before.png",
-    after: "/advart-gen/ghost-mannequin/after.png",
+    before: "/advart-gen/ghost-mannequin/before.webp",
+    after: "/advart-gen/ghost-mannequin/after.webp",
   },
   {
     name: "On-Model",
     before: "/advart-gen/model/before.jpg",
-    after: "/advart-gen/model/after.png",
+    after: "/advart-gen/model/after.webp",
   },
   {
     name: "Lifestyle",
-    before: "/advart-gen/lifestyle/before.png",
-    after: "/advart-gen/lifestyle/after.png",
+    before: "/advart-gen/lifestyle/before.webp",
+    after: "/advart-gen/lifestyle/after.webp",
   },
   {
     name: "Product Styling",
-    before: "/advart-gen/product-styling/before.jpg",
-    after: "/advart-gen/product-styling/after.png",
+    before: "/advart-gen/product-styling/before.webp",
+    after: "/advart-gen/product-styling/after.webp",
   },
   {
     name: "Flat Lay",
     before: "/advart-gen/flatlay/before.jpg",
-    after: "/advart-gen/flatlay/after.png",
+    after: "/advart-gen/flatlay/after.webp",
   },
 ];
 export default function AdvartGen({

@@ -20,15 +20,22 @@ export function campaigns(search: string): Parameters {
   }
   return params;
 }
-/** Native SDKs read location/referrer themselves: suppress rather than pretend to sanitize them. */
+/** Native SDKs (Meta, Clarity) read the page address themselves, so they run only on the site's known pages.
+ * A query string or #section is allowed: every Meta ad click lands with ?fbclid=…&utm_…, and the pixel needs
+ * fbclid to credit the ad. Blocking it stopped the pixel on every ad visit (Landing page views ~0). */
 export function nativeSafe(raw: string, clarity = false): boolean {
   try {
     const u = new URL(raw);
-    return ['http:', 'https:'].includes(u.protocol) && !u.username && !u.password && !u.search && !u.hash &&
-      !!routes[u.pathname] && !(clarity && ['/careers', '/contactus'].includes(u.pathname));
+    const path = u.pathname.replace(/\/$/, '') || '/';
+    return ['http:', 'https:'].includes(u.protocol) && !u.username && !u.password &&
+      !!routes[path] && !(clarity && ['/careers', '/contactus'].includes(path));
   } catch { return false; }
 }
-export function safeReferrer(raw: string): boolean { return !raw || nativeSafe(raw); }
+// EEA, UK and Switzerland need opt-in consent; detected from the browser time zone (same rule as Advart Gen).
+const OPT_IN_ZONES = /^(Europe\/|UTC$|Etc\/|Arctic\/Longyearbyen$|Atlantic\/(Reykjavik|Canary|Madeira|Azores|Faroe)$|Asia\/(Nicosia|Famagusta)$|Indian\/(Reunion|Mayotte)$|America\/(Guadeloupe|Martinique|Cayenne|Marigot)$)/;
+export function consentRequired(): boolean {
+  try { const zone = Intl.DateTimeFormat().resolvedOptions().timeZone; return !zone || OPT_IN_ZONES.test(zone); } catch { return true; }
+}
 export function sanitize(input: Parameters): Parameters {
   const out: Parameters = {};
   const tokens = new Set(['section_name', 'button_name', 'placement', 'destination_type', 'form_name', 'lead_type', 'content_name', 'content_category', 'video_name', 'device_type', 'error_code']);

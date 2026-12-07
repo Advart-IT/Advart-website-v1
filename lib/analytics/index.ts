@@ -1,6 +1,6 @@
 import { config } from './config';
 import { isEvent, type EventName } from './events';
-import { campaigns, nativeSafe, routes, safePath, safeReferrer, sanitize } from './privacy';
+import { campaigns, consentRequired, nativeSafe, routes, safePath, sanitize } from './privacy';
 import type { Consent, Parameters, Provider } from './types';
 import { googleConsent, googleEvent, initGoogle, prepareGoogle } from './providers/google';
 import { initMeta, metaEvent, prepareMeta } from './providers/meta';
@@ -18,13 +18,16 @@ const seen = new Set<string>();
 const conversions = new Set<string>();
 export function debug(reason: string, details: object = {}) { if (config.debug) console.info('[analytics]', { reason, ...details }); }
 export function getConsent() { return consent; }
+/** The site has no cookie banner (removed 2026-12-03): tracking is on for a visitor with no saved choice,
+ * except in opt-in regions. A choice saved earlier (including "reject") still wins. */
+export function defaultConsent(): Consent { return consentRequired() ? denied : { analytics: true, marketing: true }; }
 /** Restart stopped SDKs in a fresh document, never by injecting a duplicate script. */
 export function consentNeedsReload(next: Consent): boolean {
   if (typeof window === 'undefined' || !config.enabled) return false;
   return (['google', 'clarity', 'meta'] as const).some(provider =>
     !!config[provider] && status[provider] === 'stopped' &&
     (provider === 'meta' ? next.marketing : next.analytics) &&
-    (provider === 'google' || (nativeSafe(location.href, provider === 'clarity') && safeReferrer(document.referrer))));
+    (provider === 'google' || nativeSafe(location.href, provider === 'clarity')));
 }
 let attemptNumber = 0;
 /** Local deduplication token only; never passed to an analytics provider. */
@@ -46,7 +49,8 @@ export function context(): Parameters {
 function eligible(provider: Provider) {
   if (typeof window === 'undefined' || !config.enabled || !config[provider]) return false;
   if (provider === 'google') return consent.analytics;
-  return (provider === 'meta' ? consent.marketing : consent.analytics) && nativeSafe(location.href, provider === 'clarity') && safeReferrer(document.referrer);
+  // No referrer check: ad visitors arrive from l.facebook.com / instagram.com, which must not switch the pixel off.
+  return (provider === 'meta' ? consent.marketing : consent.analytics) && nativeSafe(location.href, provider === 'clarity');
 }
 function dispatch(provider: Provider, event: EventName, params: Parameters) {
   try {

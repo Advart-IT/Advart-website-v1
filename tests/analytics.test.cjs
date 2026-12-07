@@ -167,8 +167,13 @@ test('URLs, sensitive queries, dynamic route values and arbitrary parameters are
   const payload = h.ga()[0][2]; assert.equal(payload.page_path, '/careers/[job]/apply'); assert.equal(payload.destination_path, '/contactus');
   assert(!JSON.stringify(payload).includes('secret')); assert(!JSON.stringify(payload).includes('private-person')); assert(!('job_id' in payload));
 });
-test('unsafe referrers suppress native SDKs, Google never receives raw referrer', () => {
-  const h = harness({ referrer: 'https://example.test/?email=private@example.test' }); h.api.setConsent(full); assert.equal(h.scripts.length, 1); h.ready(); h.api.trackEvent('cta_click'); assert.equal(h.ga()[0][2].page_referrer, '');
+test('an outside referrer (ad click from Facebook/Instagram) keeps every SDK on; Google never receives raw referrer', () => {
+  const h = harness({ referrer: 'https://l.facebook.com/l.php?u=x' }); h.api.setConsent(full); assert.equal(h.scripts.length, 3); h.ready(); h.api.trackEvent('cta_click'); assert.equal(h.ga()[0][2].page_referrer, '');
+});
+test('an ad landing URL with fbclid/utm still loads the Meta pixel and sends PageView', () => {
+  const h = harness({ url: 'https://example.test/contactus?fbclid=abc&utm_source=fb' }); h.api.setConsent(full); h.api.beginVisit('/contactus');
+  assert(h.scripts.some(s => s.dataset.advartAnalytics === 'meta')); h.ready();
+  assert(h.context.fbq.queue.some(a => a[0] === 'track' && a[1] === 'PageView'));
 });
 test('sensitive navigation stops recording before URL mutation and cleans history hooks', () => {
   const h = harness(); const original = h.context.history.pushState; const cleanup = h.api.protectNavigation(); h.api.setConsent(full); h.ready();

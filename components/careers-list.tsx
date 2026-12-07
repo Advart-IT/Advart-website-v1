@@ -9,6 +9,7 @@ export default function CareersList() {
   const [jobs, setJobs] = useState<Job[] | null>(null)
   const [jobsUnavailable, setJobsUnavailable] = useState(false)
 
+  
   useEffect(() => {
     const controller = new AbortController()
     fetchJobs(controller.signal)

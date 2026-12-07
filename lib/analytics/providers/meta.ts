@@ -1,6 +1,7 @@
 import { config } from '../config';
 import { mapping, type EventName } from '../events';
 import type { Parameters } from '../types';
+let initialized = false;
 export function prepareMeta() {
   if (window.fbq) return;
   const pixel: NonNullable<Window['fbq']> = Object.assign(function (...args: unknown[]) {
@@ -11,9 +12,11 @@ export function prepareMeta() {
   window.fbq = window._fbq = pixel;
 }
 export function initMeta() {
+  if (initialized) return;
   window.fbq?.('set', 'autoConfig', false, config.meta);
   window.fbq?.('init', config.meta);
   window.fbq?.('consent', 'grant');
+  initialized = true;
 }
 export function metaEvent(event: EventName, params: Parameters) {
   const map = mapping(event);

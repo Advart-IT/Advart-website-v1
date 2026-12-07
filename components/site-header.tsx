@@ -73,6 +73,7 @@ export function SiteHeader() {
         },
         "-=0.45"
       );
+    return () => { tl.current?.kill(); tl.current = null; };
   }, []);
 
   useEffect(() => {
@@ -97,6 +98,7 @@ export function SiteHeader() {
             alt="Advart Logo"
             width={5349}
             height={2620}
+            sizes="66px"
             priority
             className="h-auto w-[66px] object-contain"
           />
@@ -136,6 +138,7 @@ export function SiteHeader() {
               alt="Advart Logo"
               width={5349}
               height={2620}
+              sizes="56px"
               priority
               className="h-auto w-14 object-contain"
             />
@@ -183,6 +186,7 @@ export function SiteHeader() {
           src="/logo-1.png"
           width={5349}
           height={2620}
+          sizes="66px"
           alt="Advart"
           className="h-auto w-[66px] object-contain"
         />

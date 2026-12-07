@@ -16,10 +16,23 @@ let visitKey = '';
 let visit = 0;
 const seen = new Set<string>();
 const conversions = new Set<string>();
+let metaLoadAttempts = 0;
+const isLead = (event: EventName) => event === 'contact_form_success' || event === 'demo_request_success';
+type EventOptions = { once?: string; conversionId?: string };
+
+function enqueue(provider: Provider, event: EventName, params: Parameters) {
+  // Cap routine telemetry, never evict a confirmed submission for page/click events.
+  const routine = queues[provider].filter(item => !isLead(item.event)).length;
+  if (!isLead(event) && routine >= 50) {
+    const expendable = queues[provider].findIndex(item => !isLead(item.event) && item.event !== 'page_view');
+    if (expendable === -1) return;
+    queues[provider].splice(expendable, 1);
+  }
+  queues[provider].push({ event, params, url: location.href });
+}
 export function debug(reason: string, details: object = {}) { if (config.debug) console.info('[analytics]', { reason, ...details }); }
 export function getConsent() { return consent; }
-/** The site has no cookie banner (removed 2026-12-03): tracking is on for a visitor with no saved choice,
- * except in opt-in regions. A choice saved earlier (including "reject") still wins. */
+/** Regional defaults apply only without a saved choice; explicit rejection always wins. */
 export function defaultConsent(): Consent { return consentRequired() ? denied : { analytics: true, marketing: true }; }
 /** Restart stopped SDKs in a fresh document, never by injecting a duplicate script. */
 export function consentNeedsReload(next: Consent): boolean {
@@ -60,20 +73,24 @@ function dispatch(provider: Provider, event: EventName, params: Parameters) {
     debug('dispatch_attempt', { provider, event, params });
   } catch { debug('dispatch_failed', { provider, event }); }
 }
-export function trackEvent(event: EventName, params: Parameters = {}, options: { once?: string; conversionId?: string } = {}) {
+export function trackEvent(event: EventName, params: Parameters = {}, options: EventOptions = {}) {
+  // Analytics must never interrupt a submission, including errors before SDK dispatch.
+  try { trackEventInternal(event, params, options); } catch { /* best-effort telemetry */ }
+}
+function trackEventInternal(event: EventName, params: Parameters, options: EventOptions) {
   if (typeof window === 'undefined' || !config.enabled || !isEvent(event)) return;
+  initialize();
   const key = `${visit}:${event}:${options.once}`;
   if (options.once && seen.has(key) || options.conversionId && conversions.has(options.conversionId)) { debug('duplicate_skipped', { event }); return; }
   const providers = (['google', 'clarity', 'meta'] as const).filter(p => eligible(p) && status[p] !== 'failed' && status[p] !== 'stopped');
   if (!providers.length) { debug('event_skipped', { event, consent }); return; }
   if (options.once) { if (seen.size >= 1000) seen.delete(seen.values().next().value!); seen.add(key); }
-  if (options.conversionId) { if (conversions.size >= 100) conversions.delete(conversions.values().next().value!); conversions.add(options.conversionId); }
+  if (options.conversionId) conversions.add(options.conversionId);
   const clean = sanitize({ ...context(), ...params });
   for (const provider of providers) {
     if (status[provider] === 'ready') dispatch(provider, event, clean);
     else if (status[provider] === 'loading') {
-      if (queues[provider].length === 50) queues[provider].shift();
-      queues[provider].push({ event, params: clean, url: location.href });
+      enqueue(provider, event, clean);
       debug('queued', { provider, event, params: clean });
     }
   }
@@ -81,28 +98,44 @@ export function trackEvent(event: EventName, params: Parameters = {}, options: {
 function load(provider: Provider, src: string) {
   if (!eligible(provider) || status[provider] !== 'idle') return;
   status[provider] = 'loading';
+  if (provider === 'meta') metaLoadAttempts++;
   debug('provider_loading', { provider });
   try {
     if (provider === 'google') prepareGoogle();
-    else if (provider === 'meta') prepareMeta();
+    else if (provider === 'meta') { prepareMeta(); initMeta(); }
     else prepareClarity(consent);
     // Explicit async loader permits per-provider failure/consent cancellation without a React render.
     const script = document.createElement('script');
     script.async = true; script.src = src; script.referrerPolicy = 'no-referrer';
     script.dataset.advartAnalytics = provider;
-    const fail = () => { status[provider] = 'failed'; queues[provider] = []; script.remove(); debug('provider_failed', { provider }); };
-    const timer = window.setTimeout(fail, 15000);
-    script.onerror = () => { clearTimeout(timer); fail(); };
+    const fail = () => { if (status[provider] !== 'loading') return; status[provider] = 'failed'; queues[provider] = []; script.remove(); debug('provider_failed', { provider }); };
+    // A slow Meta download is not proof of failure. Keep its consented Leads
+    // pending until load/error or withdrawal instead of discarding them at 15s.
+    const timer = window.setTimeout(() => {
+      if (provider === 'meta') debug('provider_slow', { provider });
+      else fail();
+    }, 15000);
+    script.onerror = () => {
+      clearTimeout(timer);
+      if (status[provider] !== 'loading') return;
+      if (provider === 'meta' && eligible(provider) && metaLoadAttempts < 3) {
+        script.remove();
+        status[provider] = 'idle';
+        window.setTimeout(() => load(provider, src), 1000 * metaLoadAttempts);
+      } else fail();
+    };
     script.onload = () => {
       clearTimeout(timer);
       if (status[provider] !== 'loading' || !eligible(provider)) { stop(provider); return; }
       try {
         if (provider === 'google') { googleConsent(true); initGoogle(context()); }
-        if (provider === 'meta') initMeta();
         status[provider] = 'ready';
         debug('provider_ready', { provider, consent });
         const pending = queues[provider].splice(0);
-        for (const item of pending) if (eligible(provider) && (provider === 'google' || item.url === location.href)) dispatch(provider, item.event, item.params);
+        // Each item was collected with consent on an eligible URL. Safe SPA
+        // navigation must not discard a landing PageView or confirmed Lead.
+        // Unsafe navigation and withdrawal already clear these queues in stop().
+        for (const item of pending) if (eligible(provider)) dispatch(provider, item.event, item.params);
       } catch { fail(); }
     };
     document.head.appendChild(script);
@@ -146,8 +179,7 @@ export function beginVisit(key: string) {
     const params = sanitize(context());
     if (status[provider] === 'ready') dispatch(provider, 'page_view', params);
     else if (status[provider] === 'loading') {
-      if (queues[provider].length === 50) queues[provider].shift();
-      queues[provider].push({ event: 'page_view', params, url: location.href });
+      enqueue(provider, 'page_view', params);
     }
   }
 }

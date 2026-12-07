@@ -5,5 +5,5 @@ export const config = {
   clarity: /^[a-z0-9]{5,20}$/.test(process.env.NEXT_PUBLIC_CLARITY_PROJECT_ID || '') ? process.env.NEXT_PUBLIC_CLARITY_PROJECT_ID! : '',
   meta: /^\d{5,25}$/.test(process.env.NEXT_PUBLIC_META_PIXEL_ID || '') ? process.env.NEXT_PUBLIC_META_PIXEL_ID! : '',
 };
-/** Approve campaign codes here before deployment. Arbitrary query values are never collected. */
+/** Additional reviewed campaign codes beyond the conservative URL-token format. Never add customer data. */
 export const campaignCodes: readonly string[] = [];

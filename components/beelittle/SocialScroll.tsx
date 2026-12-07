@@ -12,10 +12,15 @@ export default function SocialArcReels({ videoUrls, className }: Props) {
 
   useEffect(() => {
     const vids = [...desktopRefs.current, ...mobileRefs.current].filter(Boolean);
-    vids.forEach(v => {
-      v.muted = true;
-      v.play().catch(() => {});
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        const video = entry.target as HTMLVideoElement;
+        if (entry.isIntersecting) { video.muted = true; video.play().catch(() => {}); }
+        else video.pause();
+      }
     });
+    vids.forEach(v => observer.observe(v));
+    return () => { observer.disconnect(); vids.forEach(v => v.pause()); };
   }, []);
 
   const desktopOffsets = [-20, 20, -20, 20, -20];
@@ -34,7 +39,7 @@ export default function SocialArcReels({ videoUrls, className }: Props) {
             <video data-track-video="components_beelittle_socialscroll_1"
               ref={el => { if (el) desktopRefs.current[i] = el }}
               src={url}
-              autoPlay
+              preload="none"
               muted
               loop
               playsInline
@@ -54,7 +59,7 @@ export default function SocialArcReels({ videoUrls, className }: Props) {
             <video data-track-video="components_beelittle_socialscroll_2"
               ref={el => { if (el) mobileRefs.current[i] = el }}
               src={url}
-              autoPlay
+              preload="none"
               muted
               loop
               playsInline

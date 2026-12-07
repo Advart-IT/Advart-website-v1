@@ -34,10 +34,7 @@ function useInViewport<T extends HTMLElement>(rootMargin = "300px") {
     }
     const obs = new IntersectionObserver(
       (entries) => {
-        if (entries[0]?.isIntersecting) {
-          setInView(true)
-          obs.disconnect()
-        }
+        setInView(Boolean(entries[0]?.isIntersecting))
       },
       { root: null, rootMargin, threshold: 0.01 }
     )
@@ -218,8 +215,8 @@ const VideoContent = memo(function VideoContent({
 
   // Prefetch target route early
   useEffect(() => {
-    router?.prefetch?.("/dot")
-  }, [router])
+    if (inView) router?.prefetch?.("/dot")
+  }, [router, inView])
 
   const type = useMemo(
     () => (videoSrc.endsWith(".webm") ? "video/webm" : "video/mp4"),
@@ -243,7 +240,7 @@ const VideoContent = memo(function VideoContent({
 
     const tryPlay = () => {
       if (!videoRef.current) return
-      if (active) {
+      if (active && inView && document.visibilityState !== "hidden") {
         const p = videoRef.current.play()
         if (p?.catch) p.catch(() => {
           // ignore rejections; we retry on various signals
@@ -275,11 +272,11 @@ const VideoContent = memo(function VideoContent({
       <SafariFrame url={urlLabel} onClick={handleClick}>
         <video data-track-video={videoSrc.includes("dot-social") ? "dot_social_preview" : "dot_data_preview"}
           ref={videoRef}
-          autoPlay      // let browser try; effect will enforce
+          autoPlay={Boolean(active && inView)}
           loop
           muted
           playsInline
-          preload={inView ? "auto" : "metadata"}
+          preload={inView && active ? "auto" : "none"}
           poster={posterSrc}
           className="block w-full h-auto object-cover max-h-[300px] sm:max-h-[400px] lg:max-h-[500px] rounded-b-lg"
           disablePictureInPicture

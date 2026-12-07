@@ -6,6 +6,9 @@
   import { SiteFooter } from "@/components/site-footer";
   import ClientGreetingOverlay from "@/components/hero/common/client-greeting-overlay";
   import LenisProvider from "@/components/providers/lenis-provider";
+  import { Figtree } from "next/font/google";
+
+  const figtree = Figtree({ subsets: ['latin'], weight: ['400', '500'], display: 'swap', variable: '--font-figtree' });
 
   export const viewport: Viewport = {
     width: "device-width",
@@ -39,7 +42,7 @@
   export default function RootLayout({ children }: { children: React.ReactNode }) {
     return (
       <html lang="en-IN" dir="ltr">
-        <body data-clarity-mask="true" className="bg-[#F6F7F9] text-black">
+        <body data-clarity-mask="true" className={`${figtree.variable} bg-[#F6F7F9] text-black`}>
           <LenisProvider>
             {/* NOTE: app is visible from first paint, so it's ready under the overlay */}
             <div id="__advart_app" className="app-shell flex flex-col min-h-[100dvh]">

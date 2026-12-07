@@ -21,14 +21,14 @@ function harness(options = {}) {
     useRef: value => ({ current: value }),
     useEffect: effect => effects.push(effect),
   };
-  const context = vm.createContext({ console, URL, URLSearchParams, Date, Event, FormData, File, AbortController, crypto: require('node:crypto').webcrypto,
-    process: { env }, location, innerWidth: 1200,
+  const context = vm.createContext({ console, URL, URLSearchParams, Date, Event, FormData, File, AbortController, AbortSignal, crypto: require('node:crypto').webcrypto,
+    process: { env }, location, innerWidth: 1200, Response,
     setTimeout: f => { timers.push(f); return timers.length; }, clearTimeout() {},
     localStorage: { getItem: k => storage.get(k) || null, setItem: (k, v) => storage.set(k, v) },
     document: { referrer: options.referrer || '', createElement: () => ({ dataset: {}, remove() {} }), head: { appendChild: s => scripts.push(s) } },
     history: { pushState(_data, _unused, url) { location.href = new URL(url, location.href).href; }, replaceState(_data, _unused, url) { location.href = new URL(url, location.href).href; } },
     addEventListener: (name, f) => listeners.set(name, f), removeEventListener: name => listeners.delete(name), dispatchEvent: e => listeners.get(e.type)?.(e),
-    alert() {}, fetch: async () => options.response || { ok: true, json: async () => ({ success: true, ok: true }) },
+    alert() {}, fetch: async (...args) => options.fetch ? options.fetch(...args) : options.response || { ok: true, json: async () => ({ success: true, ok: true }) },
   });
   context.window = context;
   function load(filename) {
@@ -38,9 +38,10 @@ function harness(options = {}) {
     const compiled = ts.transpileModule(fs.readFileSync(resolved, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX } }).outputText;
     const req = name => {
       if (name === 'react') return react;
+      if (name === 'next/server' || name === 'zod') return require(name);
       if (name === 'react/jsx-runtime') return { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) };
       if (name === 'react-google-recaptcha') return () => null;
-      if (name === '@/lib/analytics') return { beginVisit: () => {}, newAttemptId: () => require('node:crypto').randomUUID(), trackEvent: (...args) => calls.push(args) };
+      if (name === '@/lib/analytics') return options.realAnalytics ? load('lib/analytics/index.ts') : { beginVisit: () => {}, newAttemptId: () => require('node:crypto').randomUUID(), trackEvent: (...args) => calls.push(args) };
       if (name.startsWith('@/')) return load(name.slice(2) + '.ts');
       const target = path.resolve(path.dirname(resolved), name);
       return load(fs.existsSync(target + '.ts') ? target + '.ts' : path.join(target, 'index.ts'));
@@ -277,10 +278,20 @@ test('failed or unconfirmed contact responses never produce a lead', async () =>
 for (const filename of ['components/apply-form.tsx', 'components/open-application-form.tsx']) {
   test(`${filename}: only backend-confirmed application/resume success, no applicant data`, async () => {
     for (const ok of [true, false]) {
-      const h = harness({ response: { ok, json: async () => ({ ok }) } });
+      let requests = 0;
+      const h = harness({ fetch: async (url, options) => {
+        assert.equal(url, 'https://tasks.advartit.in/website/public/apply');
+        assert.equal(options.method, 'POST');
+        assert(options.body instanceof FormData);
+        assert.equal(options.headers, undefined, 'browser supplies multipart boundary; no private API key');
+        assert(options.body.get('file') instanceof File);
+        requests++;
+        return new Response(JSON.stringify(ok ? { application_id: 123 } : { detail: 'Rejected' }), { status: ok ? 201 : 422 });
+      } });
       const tree = h.load(filename).default({});
       const button = find(tree, n => n.type === 'button' && n.props.children === 'Submit Application');
       assert(button); await button.props.onClick({ preventDefault() {} });
+      assert.equal(requests, 1);
       assert.equal(h.calls.filter(c => c[0] === 'job_application_success').length, ok ? 1 : 0);
       assert.equal(h.calls.filter(c => c[0] === 'resume_upload_success').length, ok ? 1 : 0);
       assert(!JSON.stringify(h.calls).includes('test@example')); assert(!JSON.stringify(h.calls).includes('private-resume'));
@@ -288,3 +299,179 @@ for (const filename of ['components/apply-form.tsx', 'components/open-applicatio
     }
   });
 }
+
+test('paid landings and external origin referrers initialize the configured Pixel after consent', () => {
+  for (const route of ['/', '/contactus', '/dot', '/advartgen', '/aboutus', '/works/beelittle']) {
+    const h = harness({ url: `https://example.test${route}?fbclid=IwZX_test-123&utm_source=facebook&utm_medium=paid_social&utm_campaign=summer_2026`, referrer: 'https://l.facebook.com/' });
+    h.api.setConsent(full); h.api.beginVisit(route); h.ready();
+    assert.equal(h.context.fbq.queue.filter(a => a[0] === 'init' && a[1] === '123456789').length, 1);
+    assert.equal(h.context.fbq.queue.filter(a => a[1] === 'PageView').length, 1);
+    assert.equal(h.ga().find(a => a[1] === 'page_view')[2].utm_source, 'facebook');
+    assert.equal(h.ga().find(a => a[1] === 'page_view')[2].utm_campaign, 'summer_2026');
+    assert.equal(h.ga().find(a => a[1] === 'page_view')[2].campaign_source, 'facebook');
+    assert.equal(Array.from(h.context.dataLayer, a => Array.from(a)).find(a => a[0] === 'config')[2].campaign_name, 'summer_2026');
+    assert.equal(h.context.location.search.includes('fbclid='), true);
+  }
+});
+test('unknown/sensitive query values remain blocked', () => {
+  for (const query of ['email=private@example.test', 'utm_campaign=private%40example.test', 'fbclid=a&fbclid=b', 'token=secret', 'utm_term=private%20person']) {
+    const h = harness({ url: `https://example.test/?${query}` }); h.api.setConsent(full);
+    assert(!h.scripts.some(s => s.dataset.advartAnalytics === 'meta'));
+  }
+});
+test('slow Pixel retains landing views and one confirmed Lead across safe navigation and interaction floods', () => {
+  const h = harness(); h.api.setConsent(full); h.api.beginVisit('/');
+  h.api.trackEvent('contact_form_success', {}, { conversionId: 'confirmed' });
+  for (let n = 0; n < 100; n++) h.api.trackEvent('cta_click');
+  h.context.location.pathname = '/aboutus'; h.api.beginVisit('/aboutus');
+  h.api.trackEvent('contact_form_success', {}, { conversionId: 'confirmed' });
+  h.ready();
+  assert.equal(h.context.fbq.queue.filter(a => a[1] === 'Lead').length, 1);
+  assert.equal(h.context.fbq.queue.filter(a => a[1] === 'PageView').length, 2);
+});
+test('direct contact backend rejects failed, malformed and unconfirmed responses', async () => {
+  for (const [status, body] of [[200, '{"success":false}'], [200, '{"ok":false}'], [200, '{}'], [200, 'not json'], [204, null], [429, '{}'], [503, '{}'], [500, '{"success":true}']]) {
+    const h = harness({ realAnalytics: true, fetch: async () => new Response(body, { status }) });
+    h.context.FormData = class { constructor() { return contactForm(); } };
+    h.api.setConsent(full); h.ready();
+    const form = find(h.load('app/contactus/page.tsx').default(), n => n.type === 'form');
+    await form.props.onSubmit({ preventDefault() {}, currentTarget: { reset() { assert.fail('failed submission must not reset'); } } });
+    assert(!h.context.fbq.queue.some(a => a[1] === 'Lead'));
+  }
+});
+
+test('refresh does not replay a completed conversion', () => {
+  const h = harness(); h.api.setConsent(full); h.ready(); h.api.trackEvent('contact_form_success', {}, { conversionId: 'one' });
+  const fresh = harness(); fresh.storage.set(h.api.CONSENT_KEY, h.storage.get(h.api.CONSENT_KEY));
+  fresh.api.setConsent(fresh.api.readConsent(), false); fresh.api.beginVisit('/'); fresh.ready();
+  assert(!fresh.context.fbq.queue.some(a => a[1] === 'Lead'));
+});
+
+test('Meta load beyond 15 seconds retains one confirmed Lead', () => {
+  const h = harness(); h.api.setConsent({ analytics: false, marketing: true });
+  h.api.trackEvent('contact_form_success', {}, { conversionId: 'slow-success' });
+  h.timers[0](); // original 15-second cutoff
+  h.api.trackEvent('contact_form_success', {}, { conversionId: 'slow-success' });
+  h.scripts[0].onload();
+  assert.equal(h.context.fbq.queue.filter(a => a[0] === 'track' && a[1] === 'Lead').length, 1);
+});
+
+test('Meta transient script failure retries without duplicate initialization or Lead', () => {
+  const h = harness(); h.api.setConsent({ analytics: false, marketing: true });
+  h.api.trackEvent('demo_request_success', {}, { conversionId: 'retry-success' });
+  h.scripts[0].onerror(); h.timers.at(-1)();
+  assert.equal(h.scripts.length, 2);
+  h.scripts[1].onload();
+  h.api.trackEvent('demo_request_success', {}, { conversionId: 'retry-success' });
+  assert.equal(h.context.fbq.queue.filter(a => a[0] === 'init' && a[1] === '123456789').length, 1);
+  assert.equal(h.context.fbq.queue.filter(a => a[1] === 'Lead').length, 1);
+});
+
+test('Meta retries are bounded and withdrawal cancels pending Lead/retry', () => {
+  const h = harness(); h.api.setConsent({ analytics: false, marketing: true });
+  for (let i = 0; i < 3; i++) { h.scripts.at(-1).onerror(); h.timers.at(-1)(); }
+  h.api.initialize(); assert.equal(h.scripts.length, 3);
+  const withdrawn = harness(); withdrawn.api.setConsent({ analytics: false, marketing: true });
+  withdrawn.api.trackEvent('contact_form_success', {}, { conversionId: 'withdrawn' });
+  withdrawn.scripts[0].onerror(); withdrawn.api.setConsent(none); withdrawn.timers.at(-1)();
+  assert.equal(withdrawn.scripts.length, 1);
+  assert(!withdrawn.context.fbq.queue.some(a => a[1] === 'Lead'));
+});
+
+test('confirmed Leads are never evicted by queue capacity or deduplication eviction', () => {
+  const h = harness(), sent = []; h.api.setConsent({ analytics: false, marketing: true });
+  for (let i = 0; i < 120; i++) h.api.trackEvent('contact_form_success', {}, { conversionId: `lead-${i}` });
+  for (let i = 0; i < 200; i++) h.api.trackEvent('cta_click');
+  h.api.trackEvent('contact_form_success', {}, { conversionId: 'lead-0' });
+  h.context.fbq.callMethod = (...args) => sent.push(args);
+  h.scripts[0].onload();
+  assert.equal(sent.filter(a => a[0] === 'track' && a[1] === 'Lead').length, 120);
+});
+
+test('numeric Meta campaign macros and utm_id permit Pixel initialization', () => {
+  const h = harness({ url: 'https://example.test/contactus?fbclid=IwZX_fixture&utm_source=fb&utm_medium=paid&utm_campaign=120123456789&utm_content=120987654321&utm_id=120123456789' });
+  h.api.setConsent({ analytics: false, marketing: true }); h.ready();
+  h.api.trackEvent('contact_form_success', {}, { conversionId: 'numeric-campaign' });
+  assert.equal(h.context.fbq.queue.filter(a => a[1] === 'Lead').length, 1);
+});
+
+test('enquiry and demo: frontend -> public enquiries backend fixture works independently of consent', async () => {
+  for (const reason of ['branding', 'dot_demo']) for (const marketing of [false, true]) for (const accepted of [false, true]) {
+    const payload = { firstName: 'Fixture', business: 'QA', email: 'fixture@example.invalid', phone: '000000', reason, message: 'Automated local fixture' };
+    let upstreamCalls = 0, resets = 0, h;
+    h = harness({ realAnalytics: true, fetch: async (url, options) => {
+      assert.equal(url, 'https://tasks.advartit.in/api/v1/contact-enquiries');
+      assert.deepEqual(Object.keys(options.headers), ['Content-Type']);
+      assert.equal(options.method, 'POST');
+      const forwarded = JSON.parse(options.body);
+      assert.equal(forwarded.purpose, reason); assert.equal(forwarded.email, payload.email);
+      assert(!('marketing' in forwarded)); upstreamCalls++;
+      return new Response(JSON.stringify({ success: accepted }), { status: 200 });
+    } });
+    h.context.FormData = class { constructor() { const data = new FormData(); for (const [k,v] of Object.entries(payload)) data.set(k,v); return data; } };
+    h.api.setConsent({ analytics: false, marketing }); h.ready();
+    const form = find(h.load('app/contactus/page.tsx').default(), n => n.type === 'form');
+    const e = { preventDefault() {}, currentTarget: { reset() { resets++; } } };
+    const pending = form.props.onSubmit(e); await form.props.onSubmit(e); await pending;
+    assert.equal(upstreamCalls, 1); assert.equal(resets, accepted ? 1 : 0);
+    const leads = (h.context.fbq?.queue || []).filter(a => a[0] === 'track' && a[1] === 'Lead');
+    assert.equal(leads.length, accepted && marketing ? 1 : 0);
+    assert(!JSON.stringify(leads).includes(payload.email));
+  }
+});
+
+test('unexpected analytics setup/logging errors cannot prevent enquiry submission', async () => {
+  let submissions = 0;
+  const h = harness({ realAnalytics: true, fetch: async () => { submissions++; return { ok: true, json: async () => ({ success: true }) }; } });
+  h.api.setConsent(full); h.ready();
+  h.load('lib/analytics/config.ts').config.debug = true;
+  h.context.console = { info() { throw Error('logging blocked'); } };
+  h.context.FormData = class { constructor() { return contactForm(); } };
+  const form = find(h.load('app/contactus/page.tsx').default(), n => n.type === 'form');
+  let reset = false;
+  await form.props.onSubmit({ preventDefault() {}, currentTarget: { reset() { reset = true; } } });
+  assert.equal(submissions, 1); assert.equal(reset, true);
+});
+
+test('network failures do not emit Lead and release the submission lock for retry', async () => {
+  let requests = 0, resets = 0;
+  const h = harness({ realAnalytics: true, fetch: async () => {
+    if (++requests === 1) throw new TypeError('Network failure');
+    return new Response('{"success":true}', { status: 200 });
+  } });
+  h.context.FormData = class { constructor() { return contactForm(); } };
+  h.api.setConsent(full); h.ready();
+  const form = find(h.load('app/contactus/page.tsx').default(), n => n.type === 'form');
+  const event = { preventDefault() {}, currentTarget: { reset() { resets++; } } };
+  await form.props.onSubmit(event);
+  assert.equal(resets, 0); assert(!h.context.fbq.queue.some(a => a[1] === 'Lead'));
+  await form.props.onSubmit(event);
+  assert.equal(requests, 2); assert.equal(resets, 1);
+  assert.equal(h.context.fbq.queue.filter(a => a[1] === 'Lead').length, 1);
+});
+
+test('regional defaults preserve opt-in and saved rejection overrides non-opt-in defaults', () => {
+  for (const [zone, allowed] of [['Europe/London', false], ['Asia/Calcutta', true], ['UTC', false], ['', false]]) {
+    const h = harness();
+    h.context.Intl = { DateTimeFormat: () => ({ resolvedOptions: () => ({ timeZone: zone }) }) };
+    assert.equal(h.api.defaultConsent().marketing, allowed);
+    assert.equal(h.api.defaultConsent().analytics, allowed);
+    h.api.setConsent(none);
+    h.api.setConsent(h.api.readConsent() || h.api.defaultConsent(), false);
+    assert.equal(h.scripts.length, 0);
+  }
+});
+
+test('ad landings preserve trailing slashes and section anchors without accepting sensitive query data', () => {
+  for (const route of ['/contactus/?fbclid=abc&utm_source=fb#contact', '/dot/#demo']) {
+    const h = harness({ url: 'https://example.test' + route, referrer: 'https://l.facebook.com/l.php?u=x' });
+    h.api.setConsent({ analytics: false, marketing: true }); h.ready();
+    h.api.trackEvent('demo_request_success', {}, { conversionId: 'anchor-lead' });
+    assert.equal(h.context.fbq.queue.filter(a => a[1] === 'Lead').length, 1);
+  }
+  for (const suffix of ['?email=private@example.test#contact', '#email=private@example.test']) {
+    const h = harness({ url: 'https://example.test/contactus/' + suffix });
+    h.api.setConsent(full);
+    assert(!h.scripts.some(s => s.dataset.advartAnalytics === 'meta'));
+  }
+});

@@ -103,7 +103,7 @@ export default function VideoScrolling() {
     }
 
     const io = new IntersectionObserver(onNearViewport, {
-      rootMargin: "1200px 0px",
+      rootMargin: "200px 0px",
       threshold: 0,
     })
     io.observe(el)
@@ -247,9 +247,7 @@ export default function VideoScrolling() {
             // @ts-ignore older types
             disableRemotePlayback
           >
-            <source media="(max-width: 767px)" data-src="/hero/advart-576p.mp4" type="video/mp4" />
             <source data-src="/hero/advart.webm" type="video/webm" />
-            <source data-src="/hero/advart.mp4" type="video/mp4" />
           </video>
         </div>
       </div>

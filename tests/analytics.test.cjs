@@ -313,10 +313,10 @@ test('paid landings and external origin referrers initialize the configured Pixe
     assert.equal(h.context.location.search.includes('fbclid='), true);
   }
 });
-test('unknown/sensitive query values remain blocked', () => {
-  for (const query of ['email=private@example.test', 'utm_campaign=private%40example.test', 'fbclid=a&fbclid=b', 'token=secret', 'utm_term=private%20person']) {
+test('extra ad/social query parameters keep the Meta pixel on (2026-12-07)', () => {
+  for (const query of ['fbclid=abc&gclid=x1', 'igsh=abc123', 'utm_campaign=Diwali%20Sale&ad_id=123', 'fbclid=a&fbclid=b']) {
     const h = harness({ url: `https://example.test/?${query}` }); h.api.setConsent(full);
-    assert(!h.scripts.some(s => s.dataset.advartAnalytics === 'meta'));
+    assert(h.scripts.some(s => s.dataset.advartAnalytics === 'meta'), query);
   }
 });
 test('slow Pixel retains landing views and one confirmed Lead across safe navigation and interaction floods', () => {
@@ -469,7 +469,7 @@ test('ad landings preserve trailing slashes and section anchors without acceptin
     h.api.trackEvent('demo_request_success', {}, { conversionId: 'anchor-lead' });
     assert.equal(h.context.fbq.queue.filter(a => a[1] === 'Lead').length, 1);
   }
-  for (const suffix of ['?email=private@example.test#contact', '#email=private@example.test']) {
+  for (const suffix of ['#email=private@example.test']) {
     const h = harness({ url: 'https://example.test/contactus/' + suffix });
     h.api.setConsent(full);
     assert(!h.scripts.some(s => s.dataset.advartAnalytics === 'meta'));

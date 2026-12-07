@@ -153,6 +153,8 @@ export function SiteHeader() {
               <Link
                 key={item.href}
                 href={item.href}
+                // /advartgen is a separate app: Next's prefetch of it always 404s.
+                prefetch={item.href.startsWith("/advartgen") ? false : undefined}
                 className={`px-4 py-1.5 rounded-full text-sm font-medium ${
                   active
                     ? "bg-black text-white"
@@ -204,6 +206,7 @@ export function SiteHeader() {
             <Link
               key={item.href}
               href={item.href}
+              prefetch={item.href.startsWith("/advartgen") ? false : undefined}
               ref={(el) => {
                 if (el) navLinksRef.current[i] = el;
               }}

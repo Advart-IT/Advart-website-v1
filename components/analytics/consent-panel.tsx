@@ -7,10 +7,16 @@ import type { Consent } from '@/lib/analytics/types';
 export default function ConsentPanel() {
   const [open, setOpen] = useState(false);
   const [choice, setChoice] = useState<Consent>(denied);
+  // Only opt-in regions (EEA/UK/CH by time zone) see any cookie UI. India and the rest: no button, no popup,
+  // tracking simply on (owner's decision 2026-12-07).
+  const [optInRegion, setOptInRegion] = useState(false);
   useEffect(() => {
+    const askRegion = !defaultConsent().marketing;
+    setOptInRegion(askRegion);
+    if (!askRegion) return;
     const saved = readConsent();
     setChoice(saved || defaultConsent());
-    setOpen(!saved && !defaultConsent().marketing);
+    setOpen(!saved);
   }, []);
 
   function save(next: Consent) {
@@ -21,6 +27,7 @@ export default function ConsentPanel() {
     if (reload) window.location.reload();
   }
 
+  if (!optInRegion) return null;
   return <div data-analytics-ignore data-clarity-mask="true">
     <button type="button" onClick={() => { setChoice(readConsent() || defaultConsent()); setOpen(true); }}
       className="fixed bottom-3 left-3 z-[10000] rounded-md border border-gray-300 bg-white px-3 py-2 text-xs text-black shadow-sm"

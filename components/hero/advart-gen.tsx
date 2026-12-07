@@ -77,7 +77,7 @@ export default function AdvartGen({
             {/* CTA BUTTONS */}
             <div className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Link
-                href="/advartgen/gallery" data-track-event="product_cta_click" data-track-name="view_gallery" data-track-placement="advartgen_intro" data-track-cta="true"
+                href="/advartgen/gallery" prefetch={false} data-track-event="product_cta_click" data-track-name="view_gallery" data-track-placement="advartgen_intro" data-track-cta="true"
                 className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-black/15 bg-transparent px-5 py-3 text-sm font-medium text-black transition-colors hover:bg-black/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
               >
                 View Gallery

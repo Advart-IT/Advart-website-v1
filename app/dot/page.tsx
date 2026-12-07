@@ -59,8 +59,9 @@ function VideoInline({
           poster={poster}
           className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
         >
-          <source src={srcWebm} type="video/webm" />
+          {/* MP4 first: Safari / iPhone pick the first source they think they can play. */}
           {srcMp4 ? <source src={srcMp4} type="video/mp4" /> : null}
+          <source src={srcWebm} type="video/webm" />
         </video>
 
         <button
@@ -237,10 +238,10 @@ export default function DotPage() {
             </button>
 
             <video data-track-video={videoSrc.includes("dot-social") ? "dot_social_demo" : "dot_data_demo"} autoPlay controls className="w-full h-full rounded-lg bg-black shadow-2xl">
-              <source src={videoSrc} type="video/webm" />
-              {/* Fallback if user clicked WEBM on a Safari device */}
+              {/* MP4 first so Safari / iPhone play it */}
               {videoSrc.includes("dot-social") && <source src={socialMP4} type="video/mp4" />}
               {videoSrc.includes("dot-data1") && <source src={dataMP4} type="video/mp4" />}
+              <source src={videoSrc} type="video/webm" />
             </video>
           </div>
         </div>

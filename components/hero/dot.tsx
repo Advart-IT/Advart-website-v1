@@ -283,6 +283,8 @@ const VideoContent = memo(function VideoContent({
           controlsList="nodownload noplaybackrate"
           style={{ contain: "content", backfaceVisibility: "hidden", transform: "translateZ(0)" }}
         >
+          {/* MP4 (H.264) first so Safari / iPhone play it; Chrome and Firefox can use either. */}
+          {type === "video/webm" && <source src={videoSrc.replace(/\.webm$/, ".mp4")} type="video/mp4" />}
           <source src={videoSrc} type={type} />
           Your browser does not support the video tag.
         </video>

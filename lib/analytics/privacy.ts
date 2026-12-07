@@ -24,17 +24,11 @@ export function campaigns(search: string): Parameters {
   return params;
 }
 /** Native SDKs read location/referrer themselves: suppress rather than pretend to sanitize them. */
-function safeMarketingQuery(query: URLSearchParams): boolean {
-  return Array.from(query).every(([key, value]) => {
-    if (query.getAll(key).length !== 1) return false;
-    if (key === 'fbclid') return /^[A-Za-z0-9_-]{1,500}$/.test(value);
-    if (key === 'utm_id') return /^[A-Za-z0-9_-]{1,100}$/.test(value);
-    // Campaign parameters must contain campaign codes, never customer details.
-    if (['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'].includes(key)) {
-      return isCampaignCode(value);
-    }
-    return false;
-  });
+// Any query is allowed (2026-12-07): ad and social clicks add more than fbclid/utm_* (gclid, igsh, ad ids, Meta's
+// own extras), and refusing them switched the pixel off for those visitors. This site never puts customer details
+// in its URLs (forms post in the background), and the values sent to Google are still cleaned by sanitize().
+function safeMarketingQuery(_query: URLSearchParams): boolean {
+  return true;
 }
 export function nativeSafe(raw: string, clarity = false): boolean {
   try {

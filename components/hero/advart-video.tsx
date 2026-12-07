@@ -247,6 +247,9 @@ export default function VideoScrolling() {
             // @ts-ignore older types
             disableRemotePlayback
           >
+            {/* MP4 (H.264) first: Safari / iPhone cannot play this VP8 WebM. */}
+            <source media="(max-width: 767px)" data-src="/hero/advart-576p.mp4" type="video/mp4" />
+            <source data-src="/hero/advart.mp4" type="video/mp4" />
             <source data-src="/hero/advart.webm" type="video/webm" />
           </video>
         </div>
